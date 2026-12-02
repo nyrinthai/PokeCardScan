@@ -38,7 +38,7 @@ Create `database/models/` and save the file there. From `database/`, run `Get-Fi
 
 ### Prepare the catalog
 
-Run all following commands from `database/`; default paths are relative to that directory. Replace `24722` with your desired TCGTracking English Pokémon set ID. The local catalog uses `24722` (`ME: 30th Celebration`).
+The examples run from `database/`. CLI defaults point into `database/` regardless of where you launch a script. For example, from the repository root, run `python database/import_set.py 24722`. Explicit relative paths such as `--database other.sqlite3` still resolve from your current directory. The local catalog uses TCGTracking set `24722` (`ME: 30th Celebration`).
 
 ```powershell
 python import_set.py 24722
@@ -103,7 +103,7 @@ New-Item -ItemType Directory -Force local
 python scan_live.py --expected unknown --log local/unknown_test.csv
 ```
 
-Click the preview and press **S** to append the current observation. The default log is `database/match_observations.csv` when launched from `database/`. Use `--log` to choose another file. The row records the expected label, best candidate, both distances, gap, agreement count, and whether the candidate matches the expected product. An uncertain guess can still be logged with agreement zero. If there is no candidate or expected label, **S** skips the save. Restart with a new label when you switch cards.
+Click the preview and press **S** to append the current observation. The default log is `database/match_observations.csv`. Use `--log` to choose another file. The row records the expected label, best candidate, both distances, gap, agreement count, and whether the candidate matches the expected product. An uncertain guess can still be logged with agreement zero. If there is no candidate or expected label, **S** skips the save. Restart with a new label when you switch cards.
 
 ### Evaluate saved frames
 
@@ -113,7 +113,11 @@ Place `*_original.png` frames in `test_images/`:
 python evaluate_detector.py --directory test_images --output detector_results
 ```
 
-Produces annotated images, corrected crops, and `summary.csv` with rankings and CPU timings. This is an inspection tool, not an accuracy benchmark. Capture and evaluation overwrite outputs with matching filenames.
+Produces annotated images, corrected crops, and `summary.csv` with rankings and CPU timings. `pipeline_ms` measures detection, rectification, and matching before rendering or writing files. Older reports omitted rectification from the total. Unreadable images are skipped with a message. Capture and evaluation overwrite outputs with matching filenames.
+
+### Recognize a burst without a camera window
+
+From Python code in `database/`, instantiate `recognition.Recognizer` once with the default catalog and weights or explicit paths. Pass a short burst of decoded 8-bit BGR images from one trigger to `recognizer.scan(frames)`. Each call starts with fresh agreement. A `match` result includes the product ID, name, and collector number. A `retry` result includes the reason, such as `uncertain`, `no_card`, `invalid_frame`, or `insufficient_agreement`. `recognition_ms` measures the work on the supplied frames. Measure capture and transfer separately. Model and catalog failures raise `RecognitionError` and `CatalogError` respectively.
 
 All tools accept `--database`. Download and fingerprint tools accept `--directory`. Camera and evaluation tools accept `--weights`. Use each script's `--help` for options.
 
@@ -124,6 +128,8 @@ From `database/`, run the scanner-rule tests with Python’s standard library. T
 ```powershell
 python -m unittest discover -s tests -v
 ```
+
+After installing the dependencies, run `python -m unittest discover -s tests/integration -v` from `database/` to test the headless recognizer with simulated detector output and a temporary catalog.
 
 For the saved-frame check, prepare only set `24722` in the catalog and install the pinned detector. From `database/`, create the ignored `test_images/phase1/` directory and prepare the two local examples.
 
@@ -169,7 +175,7 @@ PokeCardScan/
     └── detector_results/        # Evaluation outputs
 ```
 
-Git ignores the local database, reference images, model weights, default webcam captures, default scan log, and evaluation inputs and results. Create `database/local/` for custom capture filenames, logs, or evaluation outputs you want Git to ignore.
+Git ignores the local database, reference images, model weights, default webcam captures, default scan log, and evaluation inputs and results. Use `database/local/` for saved glasses frames, custom capture filenames, logs, and evaluation outputs.
 
 ## License
 

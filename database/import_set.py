@@ -7,6 +7,8 @@ from decimal import Decimal
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+from paths import DATABASE_DIR, DEFAULT_DATABASE
+
 
 BASE_URL = "https://openapi.tcgtracking.com/v1/3"
 
@@ -198,8 +200,8 @@ def sync_prices(connection, source_set, payload):
 def main():
     parser = argparse.ArgumentParser(description="Import one English Pokemon set from TCGTracking")
     parser.add_argument("set_id", type=int)
-    parser.add_argument("--database", type=Path, default=Path("catalog.sqlite3"))
-    parser.add_argument("--schema", type=Path, default=Path(__file__).with_name("schema.sql"))
+    parser.add_argument("--database", type=Path, default=DEFAULT_DATABASE)
+    parser.add_argument("--schema", type=Path, default=DATABASE_DIR / "schema.sql")
     args = parser.parse_args()
 
     try:

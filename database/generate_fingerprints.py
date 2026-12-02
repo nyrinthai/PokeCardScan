@@ -7,13 +7,14 @@ import imagehash
 from PIL import Image
 
 from download_images import image_path
+from paths import DATABASE_DIR, DEFAULT_DATABASE
 
 
 def main():
     parser = argparse.ArgumentParser(description="Generate full-card pHashes for one imported set")
     parser.add_argument("set_id", type=int)
-    parser.add_argument("--database", type=Path, default=Path("catalog.sqlite3"))
-    parser.add_argument("--directory", type=Path, default=Path("images"))
+    parser.add_argument("--database", type=Path, default=DEFAULT_DATABASE)
+    parser.add_argument("--directory", type=Path, default=DATABASE_DIR / "images")
     parser.add_argument("--verify-only", action="store_true")
     args = parser.parse_args()
 

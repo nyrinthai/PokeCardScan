@@ -3,11 +3,10 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image
-
-from match_card import match_card
 from card_geometry import rectify_card
-from ultralytics import YOLO
+from match_card import CatalogError
+from paths import DATABASE_DIR, DEFAULT_DATABASE, DEFAULT_WEIGHTS
+from recognition import InvalidFrameError, RecognitionError, Recognizer
 
 def collect_corner(event, x, y, flags, points):
     if event == cv2.EVENT_LBUTTONDOWN and len(points) < 4:
@@ -17,21 +16,20 @@ def collect_corner(event, x, y, flags, points):
 def main():
     parser = argparse.ArgumentParser(description="Capture one webcam frame")
     parser.add_argument("--camera", type=int, default=0)
-    parser.add_argument("--database", type=Path, default=Path("catalog.sqlite3"))
-    parser.add_argument("--weights", type=Path, default=Path("models/card_pose_yolov8n.pt"))
+    parser.add_argument("--database", type=Path, default=DEFAULT_DATABASE)
+    parser.add_argument("--weights", type=Path, default=DEFAULT_WEIGHTS)
     parser.add_argument(
         "output",
         type=Path,
         nargs="?",
-        default=Path("webcam_frame.jpg"),
+        default=DATABASE_DIR / "webcam_frame.jpg",
     )
     args = parser.parse_args()
 
-    if not args.weights.is_file():
-        parser.error(f"Missing model weights: {args.weights}")
-    if not args.database.is_file():
-        parser.error(f"Missing database: {args.database}")
-    model = YOLO(str(args.weights))
+    try:
+        recognizer = Recognizer(args.weights, args.database)
+    except (CatalogError, RecognitionError) as error:
+        parser.error(str(error))
 
     camera = cv2.VideoCapture(args.camera)
     try:
@@ -50,7 +48,7 @@ def main():
                 return
             if key == ord(" "):
                 break
-        
+
         original_path = args.output.with_name(f"{args.output.stem}_original.png")
         if not cv2.imwrite(str(original_path), frame):
             raise SystemExit(f"Could not save {original_path}")
@@ -58,18 +56,13 @@ def main():
 
         window = "Corners: TL, TR, BR, BL - Enter: confirm, R: reset, Esc: cancel"
         points = []
-        result = model.predict(frame, imgsz=480, conf=0.25, device="cpu", verbose=False)[0]
-        if result.keypoints is not None:
-            for index in result.boxes.conf.argsort(descending=True).tolist():
-                quad = result.keypoints.xy[index].cpu().numpy()
-                try:
-                    rectify_card(frame, quad)
-                except ValueError:
-                    continue
-                points.extend(quad.tolist())
-                print("Automatic corners found. Enter: accept; R: select manually.")
-                break
-        if not points:
+        result = recognizer.inspect_frame(frame, rank=False)
+        if result.candidates:
+            automatic = result.candidates[0]
+            points.extend(automatic.corners.tolist())
+            print("Automatic corners found. Enter: accept; R: select manually.")
+        else:
+            automatic = None
             print("No valid automatic corners. Click TL, TR, BR, BL; Enter: confirm.")
         cv2.namedWindow(window)
         cv2.setMouseCallback(window, collect_corner, points)
@@ -87,11 +80,12 @@ def main():
                 return
             if key == ord("r"):
                 points.clear()
+                automatic = None
             if key in (10, 13) and len(points) == 4:
                 break
 
         try:
-            frame = rectify_card(frame, points)
+            frame = automatic.crop if automatic is not None else rectify_card(frame, points)
         except ValueError as error:
             raise SystemExit(str(error)) from error
 
@@ -99,17 +93,17 @@ def main():
             raise SystemExit(f"Could not save {args.output}")
         print(f"Saved {frame.shape[1]}x{frame.shape[0]} frame to {args.output}")
 
-        rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        image = Image.fromarray(rgb_frame)
-        matches = match_card(image, args.database)
+        matches = recognizer.rank_crop(frame)
 
         for rank, match in enumerate(matches[:5], start=1):
             distance, product_id, name, collector_number = match
             print(rank, name, collector_number, product_id, distance)
+    except (CatalogError, InvalidFrameError, RecognitionError, cv2.error) as error:
+        raise SystemExit(str(error)) from error
     finally:
         camera.release()
         cv2.destroyAllWindows()
 
-       
+
 if __name__ == "__main__":
     main()

@@ -13,3 +13,9 @@ images/
 /database/webcam_frame.jpg
 /database/*_original.png
 /database/match_observations.csv
+/models/card_pose_yolov8n.pt
+/webcam_frame.jpg
+/webcam_frame_original.png
+/match_observations.csv
+/test_images/
+/detector_results/
