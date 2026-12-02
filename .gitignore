@@ -2,4 +2,14 @@
 .venv/
 __pycache__/
 *.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
 images/
+/database/models/
+/database/test_images/
+/database/detector_results/
+/database/local/
+/database/webcam_frame.jpg
+/database/*_original.png
+/database/match_observations.csv

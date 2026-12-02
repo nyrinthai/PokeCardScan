@@ -20,17 +20,21 @@ Use Python 3.12 (the development environment), `pip`, and internet access for in
 From the repository root:
 
 ```powershell
-python -m venv .venv
+py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r database/requirements.txt
 cd database
 ```
 
-On macOS/Linux, activate with `source .venv/bin/activate` instead.
+On macOS/Linux, create the environment with `python3.12 -m venv .venv` and activate it with `source .venv/bin/activate`.
 
 [requirements.txt](database/requirements.txt) pins ImageHash, Pillow, OpenCV, and Ultralytics. NumPy is supplied through these dependencies; SQLite uses Python's standard library.
 
-**Webcam model:** Place compatible YOLO pose weights at `database/models/card_pose_yolov8n.pt`. They are present locally but untracked, so a fresh checkout needs them separately. The model must predict corners in **top-left → top-right → bottom-right → bottom-left** order. No model download or training script is included.
+### Install the detector checkpoint
+
+The detector uses `card_pose_yolov8n.pt` from `duclvQ/tcg-card-detector` on Hugging Face at revision `419633c3986296bf2e3df93ce94d28b1a3fb965d`. The model is licensed under AGPL-3.0 and predicts corners in **top-left → top-right → bottom-right → bottom-left** order. [Download checkpoint](https://huggingface.co/duclvQ/tcg-card-detector/resolve/419633c3986296bf2e3df93ce94d28b1a3fb965d/card_pose_yolov8n.pt) · [Pinned model card](https://huggingface.co/duclvQ/tcg-card-detector/blob/419633c3986296bf2e3df93ce94d28b1a3fb965d/README.md)
+
+Create `database/models/` and save the file there. From `database/`, run `Get-FileHash models/card_pose_yolov8n.pt -Algorithm SHA256` in PowerShell and compare the result with `7a076c3dc143a210c49d63c3776b5e22b7394ba6f97c1b5c705608ee21587fe6` before running the detector.
 
 ### Prepare the catalog
 
@@ -64,12 +68,14 @@ Use an upright, closely cropped full-card image; this command does not correct p
 ### Capture a card
 
 ```powershell
-python capture_frame.py --camera 0 captured_card.jpg
+python capture_frame.py --camera 0
 ```
 
-Press **Space** to capture, then **Enter** to accept detected corners. For manual selection, press **R**, click **top-left → top-right → bottom-right → bottom-left**, and press **Enter**. **Q** quits; **Esc** cancels corner selection.
+Press **Space** to capture, then **Enter** to accept detected corners. For manual selection, press **R**, click **top-left → top-right → bottom-right → bottom-left**, and press **Enter**. **Q** quits.
 
-Saves `captured_card_original.png` and the corrected `captured_card.jpg`, then prints five matches.
+Pressing **Esc** during corner selection keeps the original PNG and exits before writing a new corrected image.
+
+Completing the capture saves `webcam_frame_original.png` and the corrected `webcam_frame.jpg`, then prints five matches.
 
 ### Scan live
 
@@ -77,9 +83,27 @@ Saves `captured_card_original.png` and the corrected `captured_card.jpg`, then p
 python scan_live.py --camera 0
 ```
 
-Press **Q** or **Esc**, or close the window, to stop. Change `--camera` for another device. The preview shows one candidate, hash distance, and the gap to the next match; three consecutive agreements mark it stable.
+Press **Q** or **Esc**, or close the window, to stop. Change `--camera` for another device.
 
-**Matches are candidates, not confirmed identifications.** There is no rejection threshold, so unknown cards can receive a match. Catalog coverage, lighting, orientation, and crop quality affect results.
+**Distance** counts how many of the 256 hash bits differ between the captured card and a catalog reference. Lower means a closer match. The **gap** is the runner-up's distance minus the best distance. For example, a best distance of 64 and a runner-up distance of 92 give a gap of 28. The gap describes how clearly the winner beat the next catalog result. An out-of-catalog card can still produce a large gap if one reference happens to be much closer than the others.
+
+- A gap below **8**, or a missing runner-up, shows **Uncertain** and resets agreement. The preview still shows the scores.
+- A gap of **8 or higher** qualifies. Three consecutive qualifying frames with the same product show **Stable candidate**. Switching products restarts agreement at one frame, and losing detection clears it.
+
+To collect labeled observations, pass the actual product ID for a known card from `database/`. For example, 716466 is Marill.
+
+```powershell
+python scan_live.py --expected 716466
+```
+
+For a card absent from the catalog, use `unknown`. The example below writes to a separate local log.
+
+```powershell
+New-Item -ItemType Directory -Force local
+python scan_live.py --expected unknown --log local/unknown_test.csv
+```
+
+Click the preview and press **S** to append the current observation. The default log is `database/match_observations.csv` when launched from `database/`. Use `--log` to choose another file. The row records the expected label, best candidate, both distances, gap, agreement count, and whether the candidate matches the expected product. An uncertain guess can still be logged with agreement zero. If there is no candidate or expected label, **S** skips the save. Restart with a new label when you switch cards.
 
 ### Evaluate saved frames
 
@@ -91,7 +115,35 @@ python evaluate_detector.py --directory test_images --output detector_results
 
 Produces annotated images, corrected crops, and `summary.csv` with rankings and CPU timings. This is an inspection tool, not an accuracy benchmark. Capture and evaluation overwrite outputs with matching filenames.
 
-All tools accept `--database`; download and fingerprint tools accept `--directory`; camera and evaluation tools accept `--weights`. Use each script's `--help` for options.
+All tools accept `--database`. Download and fingerprint tools accept `--directory`. Camera and evaluation tools accept `--weights`. Use each script's `--help` for options.
+
+### Repeat the scanner checks
+
+From `database/`, run the scanner-rule tests with Python’s standard library. They use synthetic rankings and need no camera, catalog, or model weights.
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+For the saved-frame check, prepare only set `24722` in the catalog and install the pinned detector. From `database/`, create the ignored `test_images/phase1/` directory and prepare the two local examples.
+
+1. **Known card.** Copy `test_images/automatic_test4_original.png` to `test_images/phase1/marill_original.png`.
+2. **Out-of-catalog card.** Open `test_images/mew.jpg` and apply the orientation saved in the photo. Resize it to fit within 400 × 400 pixels while preserving its proportions, then add a 60-pixel black border on all sides. Save it as `test_images/phase1/mew_vmax_original.png`.
+
+If you use a different out-of-catalog card, choose a printing absent from set `24722`. After running the evaluator, check that it found one valid card crop and that the runner-up’s distance is fewer than 8 bits above the best match. The live scanner reports that result as **Uncertain**.
+
+```powershell
+python evaluate_detector.py --directory test_images/phase1 --output detector_results/phase1
+```
+
+Compare the first two ranks for each frame with the expected outcome. For the local baseline, both frames produced one valid card crop.
+
+| Local example | Expected result | Baseline distances |
+| --- | --- | --- |
+| `marill_original.png` | Marill, product `716466`, ranks first with a gap of at least 8 | 84 and 98, gap 14 |
+| `mew_vmax_original.png` | The out-of-catalog Mew VMAX photo with a border added produces a gap below 8, which the live scanner treats as **Uncertain** | 106 and 108, gap 2 |
+
+The evaluator reports rankings for individual frames. The scanner-rule tests verify when a qualifying candidate becomes stable across frames. If a different photo of an out-of-catalog card produces a gap of 8 or more, record that result and use a low-gap frame to check withholding.
 
 ## Folder structure
 
@@ -117,7 +169,7 @@ PokeCardScan/
     └── detector_results/        # Evaluation outputs
 ```
 
-The database, reference images, model weights, and evaluation files are local files created or supplied during setup and use.
+Git ignores the local database, reference images, model weights, default webcam captures, default scan log, and evaluation inputs and results. Create `database/local/` for custom capture filenames, logs, or evaluation outputs you want Git to ignore.
 
 ## License
 
